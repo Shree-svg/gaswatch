@@ -26,11 +26,24 @@ let activeRecording = {
 
 export function startRecording(label = 'normal', filename = null) {
   const validLabels = ['normal', 'steam', 'cooking', 'gas'];
-  const sanitizedLabel = validLabels.includes(label.toLowerCase()) ? label.toLowerCase() : 'normal';
+  const labelStr = typeof label === 'string' ? label.toLowerCase() : 'normal';
+  const sanitizedLabel = validLabels.includes(labelStr) ? labelStr : 'normal';
 
   const dateStr = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const targetFilename = filename || `${sanitizedLabel}_${dateStr}.csv`;
-  const targetFilePath = path.join(RECORDINGS_DIR, targetFilename);
+  // Never trust a client-supplied filename as a path: strip any directory
+  // components, allow only safe characters, and force a .csv extension so
+  // recording cannot create/append files outside data/recordings.
+  let targetFilename = `${sanitizedLabel}_${dateStr}.csv`;
+  if (typeof filename === 'string' && filename.trim()) {
+    const base = path.basename(filename.trim()).replace(/[^A-Za-z0-9._-]/g, '_');
+    if (base && base !== '.' && base !== '..') {
+      targetFilename = base.toLowerCase().endsWith('.csv') ? base : `${base}.csv`;
+    }
+  }
+  const targetFilePath = path.resolve(RECORDINGS_DIR, targetFilename);
+  if (!targetFilePath.startsWith(RECORDINGS_DIR + path.sep)) {
+    return { success: false, message: 'Invalid filename' };
+  }
 
   // If new file, create and write standard CSV header
   if (!fs.existsSync(targetFilePath)) {
@@ -47,7 +60,8 @@ export function startRecording(label = 'normal', filename = null) {
   };
 
   console.log(`[SENTINEL Recorder] Started recording dataset: ${targetFilename} [Label: ${sanitizedLabel}]`);
-  return { success: true, ...activeRecording };
+  const { filePath: _fp, ...publicState } = activeRecording;
+  return { success: true, ...publicState };
 }
 
 export function stopRecording() {
@@ -58,7 +72,6 @@ export function stopRecording() {
   const result = {
     success: true,
     filename: activeRecording.filename,
-    filePath: activeRecording.filePath,
     label: activeRecording.label,
     sampleCount: activeRecording.sampleCount,
     durationSeconds: Math.round((Date.now() - activeRecording.startTime) / 1000)
@@ -106,9 +119,9 @@ export function getRecordingStatus() {
     // ignore
   }
 
+  const { filePath: _fp, ...publicState } = activeRecording;
   return {
-    ...activeRecording,
-    dataDirectory: RECORDINGS_DIR,
+    ...publicState,
     recordedFiles
   };
 }

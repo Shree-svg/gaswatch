@@ -3,6 +3,7 @@
 // Connects Arduino Nano (USB Serial) to the React Dashboard with Auto-Reconnect Watchdog (Rules §2.3)
 import { registerAlertRoutes } from './alertRoutes.js';
 import express from 'express';
+import { timingSafeEqual } from 'crypto';
 import cors from 'cors';
 import { SerialPort } from 'serialport';
 import { ReadlineParser } from '@serialport/parser-readline';
@@ -36,17 +37,54 @@ const allowedOrigins = process.env.ALLOWED_ORIGINS
   ? process.env.ALLOWED_ORIGINS.split(',').map(s => s.trim())
   : ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:3000', 'http://127.0.0.1:3000'];
 
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
+
 app.use(cors({
   origin: (origin, callback) => {
-    // Allow non-browser agents, local scripts, or approved localhost dashboard origins
-    if (!origin || allowedOrigins.includes(origin)) {
-      return callback(null, true);
-    }
-    return callback(new Error(`CORS blocked for origin: ${origin}`));
+    // Allow non-browser agents, local scripts, or approved localhost dashboard origins.
+    // Disallowed origins simply get no CORS headers (no error/stack leak).
+    callback(null, !origin || allowedOrigins.includes(origin));
   },
   credentials: true
 }));
-app.use(express.json());
+
+// CSRF / DNS-rebinding guard. The bridge has no user auth (localhost tool), so
+// a request that arrives with a browser Origin must come from an allowlisted
+// dashboard origin, and the Host header must be loopback (or the configured
+// HOST). This stops any website the user visits from POSTing to the bridge
+// (simple-request CSRF: demo toggle, buzzer, recording) and stops DNS
+// rebinding. Non-browser local clients (curl, no Origin) still work.
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+const BRIDGE_TOKEN = process.env.BRIDGE_TOKEN || '';
+function tokenOk(req) {
+  const given = req.get('x-bridge-token') || '';
+  if (!BRIDGE_TOKEN || given.length !== BRIDGE_TOKEN.length) return false;
+  return timingSafeEqual(Buffer.from(given), Buffer.from(BRIDGE_TOKEN));
+}
+app.use('/api', (req, res, next) => {
+  const host = (req.get('host') || '').replace(/:\d+$/, '');
+  if (!LOOPBACK_HOSTS.has(host) && host !== HOST) {
+    return res.status(403).json({ error: 'Forbidden host' });
+  }
+  const origin = req.get('origin');
+  if (origin && !allowedOrigins.includes(origin)) {
+    return res.status(403).json({ error: 'Forbidden origin' });
+  }
+  // If a token is configured (required for non-loopback binds, see listen
+  // check below), state-changing calls must present it.
+  if (BRIDGE_TOKEN && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !tokenOk(req)) {
+    return res.status(401).json({ error: 'Bridge token required' });
+  }
+  next();
+});
+app.use(express.json({ limit: '16kb' }));
 
 // --- TELEMETRY & CLASSIFICATION STATE ---
 let isHardwareConnected = false;
@@ -148,7 +186,7 @@ let caregiverLinks = [
     caregiverId: "cg-user-88",
     caregiverName: "Shreedhar Sharma",
     caregiverPhone: "+91 ••••• •••••",
-    caregiverEmail: "shreedharsharma192@gmail.com",
+    caregiverEmail: "•••@•••",
     relationship: "Primary Caregiver",
     active: true,
     linkedAt: "2026-08-15T10:00:00.000Z"
@@ -517,7 +555,7 @@ app.get('/api/readings/latest', (req, res) => {
 
 // 2. GET /api/readings/history
 app.get('/api/readings/history', (req, res) => {
-  const limit = parseInt(req.query.limit, 10) || 20;
+  const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 20));
   res.json(readingsBuffer.slice(-limit));
 });
 
@@ -593,7 +631,7 @@ const handleDemoStart = (req, res) => {
     startDemoMode();
     res.json({ ok: true, demoActive: true, scenario: currentDemoScenario });
   } catch (err) {
-    res.status(409).json({ error: err.message });
+    res.status(409).json({ error: 'Demo mode could not be started' });
   }
 };
 app.post('/api/demo/enable', handleDemoStart);
@@ -661,7 +699,13 @@ app.get('/api/caregivers', (req, res) => {
 
 app.patch('/api/caregivers/:id', (req, res) => {
   const { id } = req.params;
-  const { active } = req.body;
+  const { active } = req.body || {};
+  if (typeof active !== 'boolean') {
+    return res.status(400).json({ error: 'active must be a boolean' });
+  }
+  if (!caregiverLinks.some(l => l._id === id)) {
+    return res.status(404).json({ error: 'Caregiver link not found' });
+  }
   caregiverLinks = caregiverLinks.map(l => l._id === id ? { ...l, active } : l);
   res.json({ success: true, link: caregiverLinks.find(l => l._id === id) });
 });
@@ -686,6 +730,27 @@ app.post('/api/recording/stop', (req, res) => {
   const result = stopRecording();
   res.json(result);
 });
+
+// Generic error handler: never return stack traces / filesystem paths.
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Request body too large' });
+  }
+  if (err instanceof SyntaxError) {
+    return res.status(400).json({ error: 'Invalid JSON body' });
+  }
+  console.error('[SENTINEL Bridge] Unhandled error:', err && err.message);
+  return res.status(500).json({ error: 'Internal server error' });
+});
+
+// Refuse to expose an unauthenticated hardware-control API on the network:
+// a non-loopback HOST requires BRIDGE_TOKEN (dashboard sends it via
+// VITE_BRIDGE_TOKEN). Default loopback bind is unaffected.
+if (!LOOPBACK_HOSTS.has(HOST) && !BRIDGE_TOKEN) {
+  console.error('[SENTINEL Bridge] Refusing to bind non-loopback HOST without BRIDGE_TOKEN set.');
+  process.exit(1);
+}
 
 app.listen(PORT, HOST, () => {
   console.log(`=======================================================`);
