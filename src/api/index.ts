@@ -4,6 +4,17 @@
 import type { Reading, Alert, CaregiverLink, ClassificationLabel } from "../types";
 
 const baseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
+const bridgeToken = import.meta.env.VITE_BRIDGE_TOKEN as string | undefined;
+
+// Attach the optional bridge token (only needed when the bridge is bound
+// beyond loopback with BRIDGE_TOKEN set; unset for normal localhost use).
+function bridgeFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  if (!bridgeToken) return fetch(input, init);
+  return fetch(input, {
+    ...init,
+    headers: { ...(init.headers as Record<string, string> | undefined), "x-bridge-token": bridgeToken },
+  });
+}
 
 /**
  * Check if the physical hardware is connected via USB serial
@@ -20,7 +31,7 @@ export async function getHardwareStatus(): Promise<{
   demoNotice?: string | null;
 }> {
   try {
-    const res = await fetch(`${baseUrl}/api/hardware/status`);
+    const res = await bridgeFetch(`${baseUrl}/api/hardware/status`);
     if (res.ok) {
       return await res.json();
     }
@@ -44,7 +55,7 @@ export async function getHardwareStatus(): Promise<{
  * Fetch latest sensor reading from physical hardware (REQ-SEN-4)
  */
 export async function getLatestReading(): Promise<Reading | null> {
-  const res = await fetch(`${baseUrl}/api/readings/latest`);
+  const res = await bridgeFetch(`${baseUrl}/api/readings/latest`);
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     throw new Error(data.error || "Hardware sensor disconnected");
@@ -57,7 +68,7 @@ export async function getLatestReading(): Promise<Reading | null> {
  */
 export async function getReadingsHistory(limit: number = 20): Promise<Reading[]> {
   try {
-    const res = await fetch(`${baseUrl}/api/readings/history?limit=${limit}`);
+    const res = await bridgeFetch(`${baseUrl}/api/readings/history?limit=${limit}`);
     if (res.ok) {
       return await res.json();
     }
@@ -76,7 +87,7 @@ export async function getAlerts(params?: { status?: string; severity?: string })
     if (params?.status) query.append("status", params.status);
     if (params?.severity) query.append("severity", params.severity);
 
-    const res = await fetch(`${baseUrl}/api/alerts?${query.toString()}`);
+    const res = await bridgeFetch(`${baseUrl}/api/alerts?${query.toString()}`);
     if (res.ok) {
       return await res.json();
     }
@@ -90,7 +101,7 @@ export async function getAlerts(params?: { status?: string; severity?: string })
  * Acknowledge an alert (REQ-ALT-4)
  */
 export async function acknowledgeAlert(alertId: string): Promise<boolean> {
-  const res = await fetch(`${baseUrl}/api/alerts/${alertId}/acknowledge`, {
+  const res = await bridgeFetch(`${baseUrl}/api/alerts/${alertId}/acknowledge`, {
     method: "POST"
   });
   return res.ok;
@@ -100,7 +111,7 @@ export async function acknowledgeAlert(alertId: string): Promise<boolean> {
  * Submit manual label for calibration (REQ-ML-1, REQ-ML-2)
  */
 export async function labelReading(readingId: string, label: ClassificationLabel): Promise<boolean> {
-  const res = await fetch(`${baseUrl}/api/calibration/label`, {
+  const res = await bridgeFetch(`${baseUrl}/api/calibration/label`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ readingId, label })
@@ -112,7 +123,7 @@ export async function labelReading(readingId: string, label: ClassificationLabel
  * Trigger offline ML model retraining (REQ-ML-5)
  */
 export async function retrainModel(): Promise<{ success: boolean; accuracy: number; falsePositiveDrop: number }> {
-  const res = await fetch(`${baseUrl}/api/calibration/retrain`, { method: "POST" });
+  const res = await bridgeFetch(`${baseUrl}/api/calibration/retrain`, { method: "POST" });
   if (res.ok) {
     return await res.json();
   }
@@ -127,7 +138,7 @@ export async function retrainModel(): Promise<{ success: boolean; accuracy: numb
  * Trigger physical buzzer test command on hardware (Pin D8)
  */
 export async function testPhysicalBuzzer(): Promise<boolean> {
-  const res = await fetch(`${baseUrl}/api/hardware/test-buzzer`, { method: "POST" });
+  const res = await bridgeFetch(`${baseUrl}/api/hardware/test-buzzer`, { method: "POST" });
   return res.ok;
 }
 
@@ -136,7 +147,7 @@ export async function testPhysicalBuzzer(): Promise<boolean> {
  */
 export async function getCaregiverLinks(): Promise<CaregiverLink[]> {
   try {
-    const res = await fetch(`${baseUrl}/api/caregivers`);
+    const res = await bridgeFetch(`${baseUrl}/api/caregivers`);
     if (res.ok) return await res.json();
   } catch {
     // fallback
@@ -145,7 +156,7 @@ export async function getCaregiverLinks(): Promise<CaregiverLink[]> {
 }
 
 export async function toggleCaregiverLink(linkId: string, active: boolean): Promise<boolean> {
-  const res = await fetch(`${baseUrl}/api/caregivers/${linkId}`, {
+  const res = await bridgeFetch(`${baseUrl}/api/caregivers/${linkId}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ active })
@@ -164,7 +175,7 @@ export async function getRecordingStatus(): Promise<{
   recordedFiles: string[];
 }> {
   try {
-    const res = await fetch(`${baseUrl}/api/recording/status`);
+    const res = await bridgeFetch(`${baseUrl}/api/recording/status`);
     if (res.ok) return await res.json();
   } catch {
     // fallback
@@ -179,7 +190,7 @@ export async function getRecordingStatus(): Promise<{
 }
 
 export async function startRecordingSession(label: string = "normal"): Promise<boolean> {
-  const res = await fetch(`${baseUrl}/api/recording/start`, {
+  const res = await bridgeFetch(`${baseUrl}/api/recording/start`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ label })
@@ -188,7 +199,7 @@ export async function startRecordingSession(label: string = "normal"): Promise<b
 }
 
 export async function stopRecordingSession(): Promise<any> {
-  const res = await fetch(`${baseUrl}/api/recording/stop`, {
+  const res = await bridgeFetch(`${baseUrl}/api/recording/stop`, {
     method: "POST"
   });
   if (res.ok) return await res.json();
@@ -199,7 +210,7 @@ export async function stopRecordingSession(): Promise<any> {
  * Enable synthetic demo readings streaming (rejected if real device active)
  */
 export async function enableDemoMode(): Promise<{ ok: boolean; demoActive: boolean; scenario?: string; error?: string }> {
-  const res = await fetch(`${baseUrl}/api/demo/enable`, {
+  const res = await bridgeFetch(`${baseUrl}/api/demo/enable`, {
     method: "POST"
   });
   const data = await res.json().catch(() => ({}));
@@ -213,7 +224,7 @@ export async function enableDemoMode(): Promise<{ ok: boolean; demoActive: boole
  * Disable synthetic demo readings streaming
  */
 export async function disableDemoMode(): Promise<{ ok: boolean; demoActive: boolean }> {
-  const res = await fetch(`${baseUrl}/api/demo/disable`, {
+  const res = await bridgeFetch(`${baseUrl}/api/demo/disable`, {
     method: "POST"
   });
   return await res.json().catch(() => ({ ok: true, demoActive: false }));
@@ -223,7 +234,7 @@ export async function disableDemoMode(): Promise<{ ok: boolean; demoActive: bool
  * Switch demo simulation scenario
  */
 export async function setDemoScenario(scenario: string): Promise<{ ok: boolean; scenario: string }> {
-  const res = await fetch(`${baseUrl}/api/demo/scenario`, {
+  const res = await bridgeFetch(`${baseUrl}/api/demo/scenario`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ scenario })
@@ -235,7 +246,7 @@ export async function setDemoScenario(scenario: string): Promise<{ ok: boolean; 
  * Adjust demo simulated packet loss and corruption rates
  */
 export async function setDemoLink(lossRate: number, corruptRate: number): Promise<{ ok: boolean; lossRate: number; corruptRate: number }> {
-  const res = await fetch(`${baseUrl}/api/demo/link`, {
+  const res = await bridgeFetch(`${baseUrl}/api/demo/link`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ lossRate, corruptRate })
