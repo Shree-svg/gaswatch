@@ -6,6 +6,7 @@ import { usePipeline, type HistoryPoint } from "../hooks/usePipeline";
 import { CFG, type Cls, type Level } from "../sim/pipeline";
 import { soundSynthesizer, dispatchWebNotification } from "../services/notificationService";
 import { getLatestReading, getHardwareStatus, disableDemoMode } from "../api";
+import ScenarioDemo from "./ScenarioDemo";
 import type { Severity } from "../types";
 import { 
   Flame, 
@@ -497,6 +498,8 @@ export default function LiveStatusPanel() {
     return (
       <div className="space-y-6 max-w-3xl mx-auto">
         {renderBluetoothBar()}
+
+      <ScenarioDemo />
 
         <div className="elevation-2 rounded-3xl p-8 sm:p-10 text-center space-y-6">
           

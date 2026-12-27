@@ -148,7 +148,7 @@ export default function Shell() {
               </div>
               <div>
                 <div className="flex items-center space-x-2.5">
-                  <span className="font-extrabold text-lg tracking-tight text-[#0F172A]">SENTINEL</span>
+                  <span className="font-extrabold text-lg tracking-tight text-[#0F172A]">GasWatch</span>
                   
                   {hwStatus.hardwareConnected ? (
                     <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold alert-pill-success">
@@ -163,8 +163,7 @@ export default function Shell() {
                   )}
                 </div>
                 <p className="text-[11px] text-[#64748B] font-medium hidden sm:block">
-                  Dual-Tier Cyber-Physical Cross-Sensitivity Compensation
-                </p>
+                  kitchen gas-leak monitor</p>
               </div>
             </div>
 
