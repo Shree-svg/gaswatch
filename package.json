@@ -1,5 +1,5 @@
 {
-  "name": "sentinel-cps",
+  "name": "gaswatch",
   "version": "1.0.0",
   "description": "Dual-Tier Cyber-Physical Architecture for Dynamic Cross-Sensitivity Compensation & Zero-Trust Edge Safety in Residential Gas Monitoring",
   "type": "module",

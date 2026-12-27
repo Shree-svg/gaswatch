@@ -1,4 +1,4 @@
-# 🛡️ SENTINEL: Dual-Tier Cyber-Physical Architecture
+# GasWatch — kitchen gas-leak monitor
 
 ### *Dynamic Cross-Sensitivity Compensation & Zero-Trust Edge Safety in Residential Gas Monitoring*
 
